@@ -76,10 +76,14 @@
 rt_align(RT_ALIGN_SIZE)
 static rt_uint8_t vcom_thread_stack[VCOM_TASK_STK_SIZE];
 static struct rt_thread vcom_thread;
-static struct ucdc_line_coding line_coding;
+static struct ucdc_line_coding line_coding = {115200, 0, 0, 8};
 
-#define CDC_TX_BUFSIZE    1024
-#define CDC_BULKIN_MAXSIZE (CDC_TX_BUFSIZE / 8)
+#ifndef CDC_TX_BUFSIZE
+#define CDC_TX_BUFSIZE    2048
+#endif
+#ifndef CDC_BULKIN_MAXSIZE
+#define CDC_BULKIN_MAXSIZE 504   /* not a multiple of 64 */
+#endif
 
 #define CDC_TX_HAS_DATE   0x01
 #define CDC_TX_HAS_SPACE  0x02
@@ -401,10 +405,7 @@ static rt_err_t _cdc_get_line_coding(udevice_t device, ureq_t setup)
 
     LOG_D("_cdc_get_line_coding");
 
-    data.dwDTERate = 115200;
-    data.bCharFormat = 0;
-    data.bDataBits = 8;
-    data.bParityType = 0;
+    data = line_coding;
     size = setup->wLength > 7 ? 7 : setup->wLength;
 
     rt_usbd_ep0_write(device, (void*)&data, size);
@@ -511,6 +512,7 @@ static rt_err_t _function_enable(ufunction_t func)
     _vcom_reset_state(func);
 
     data = (struct vcom*)func->user_data;
+    data->connected = RT_TRUE;
     data->ep_out->buffer = rt_malloc(CDC_RX_BUFSIZE);
     RT_ASSERT(data->ep_out->buffer != RT_NULL);
 
@@ -953,8 +955,11 @@ static void vcom_tx_thread_entry(void* parameter)
 #else
                 rt_hw_serial_isr(&data->serial,RT_SERIAL_EVENT_TX_DMADONE);
 #endif
-                rt_event_send(&data->tx_event, CDC_TX_HAS_SPACE);
             }
+            /* Notify writer that TX ring buffer has space — must fire
+             * regardless of TX mode, otherwise _vcom_rb_block_put always
+             * waits the full VCOM_TX_TIMEOUT for a signal that never comes. */
+            rt_event_send(&data->tx_event, CDC_TX_HAS_SPACE);
         }
 
     }

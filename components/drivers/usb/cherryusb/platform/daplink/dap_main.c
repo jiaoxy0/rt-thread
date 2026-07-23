@@ -350,6 +350,9 @@ static volatile uint8_t uarttx_idle_flag = 0;
 USB_NOCACHE_RAM_SECTION chry_ringbuffer_t g_uartrx;
 USB_NOCACHE_RAM_SECTION chry_ringbuffer_t g_usbrx;
 
+void chry_dap_rx_notify(void);
+void chry_dap_vcom_notify(void);
+
 void usbd_event_handler(uint8_t busid, uint8_t event)
 {
     (void)busid;
@@ -397,6 +400,7 @@ void dap_out_callback(uint8_t busid, uint8_t ep, uint32_t nbytes)
             USB_RequestIndexI = 0U;
         }
         USB_RequestCountI++;
+        chry_dap_rx_notify();
     }
 
     // Start reception of next request packet
@@ -427,6 +431,7 @@ void usbd_cdc_acm_bulk_out(uint8_t busid, uint8_t ep, uint32_t nbytes)
 {
     (void)busid;
     chry_ringbuffer_write(&g_usbrx, usb_tmpbuffer, nbytes);
+    chry_dap_vcom_notify();
     if (chry_ringbuffer_get_free(&g_usbrx) >= DAP_PACKET_SIZE) {
         usbd_ep_start_read(0, CDC_OUT_EP, usb_tmpbuffer, DAP_PACKET_SIZE);
     } else {
@@ -716,6 +721,10 @@ void chry_dap_usb2uart_uart_send_complete(uint32_t size)
 __WEAK void chry_dap_usb2uart_uart_send_bydma(uint8_t *data, uint16_t len)
 {
 }
+
+/* Event notification hooks — override to signal RTOS events */
+__WEAK void chry_dap_rx_notify(void) {}
+__WEAK void chry_dap_vcom_notify(void) {}
 
 #if CONFIG_CHERRYDAP_USE_MSC
 #define BLOCK_SIZE  512
